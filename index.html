@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Conv Viz</title>
+    <style>
+        
+        body { margin: 0; overflow: hidden; background-color: #121212; font-family: 'Segoe UI', sans-serif; color: #eee; }
+        #canvas-container { width: 100vw; height: 100vh; display: block; }
+        
+        /* Left Control Panel */
+        #controls {
+            position: absolute; top: 10px; left: 10px; width: 340px;
+            max-height: 95vh; overflow-y: auto;
+            background: rgba(30, 30, 30, 0.95);
+            padding: 15px; border-radius: 6px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+            border: 1px solid #333; z-index: 10;
+        }
+
+        /* Right Stats Panel Container */
+        #right-panel {
+            position: absolute; top: 10px; right: 10px; width: 280px;
+            display: flex; flex-direction: column; gap: 10px;
+            z-index: 10;
+            max-height: 95vh;   /* Limit height to 95% of screen */
+            overflow-y: auto;   /* Add scrollbar if content overflows */
+        }
+
+        /* Reusable Panel Style */
+        .info-panel {
+            background: rgba(20, 20, 25, 0.95);
+            padding: 15px; border-radius: 6px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.6);
+            border: 1px solid #444;
+        }
+
+        /* --- NEW: Panel Toggle Styles --- */
+        #controls, #right-panel { transition: transform 0.3s ease-in-out; }
+        .panel-hidden-left { transform: translateX(-360px); } /* Moves left panel off-screen */
+        .panel-hidden-right { transform: translateX(360px); } /* Moves right panel off-screen */
+
+        /* Floating "Show" Buttons */
+        .toggle-btn {
+            position: absolute; top: 10px; z-index: 5;
+            background: #222; border: 1px solid #444; color: #4db8ff;
+            padding: 8px 12px; border-radius: 4px; cursor: pointer;
+            font-weight: bold; display: none; /* Hidden by default */
+            box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+        }
+        .toggle-btn:hover { background: #333; color: white; }
+        #btn-show-left { left: 10px; }
+        #btn-show-right { right: 10px; }
+
+        /* "Close" X Buttons */
+        .close-btn {
+            cursor: pointer; color: #666; font-weight: bold; float: right;
+        }
+        .close-btn:hover { color: #ff3232; }
+
+        h2 { margin-top: 0; font-size: 16px; color: #4db8ff; border-bottom: 1px solid #444; padding-bottom: 8px; margin-bottom: 12px;}
+        h3 { font-size: 13px; margin: 12px 0 6px 0; color: #888; text-transform: uppercase; font-weight: 600; }
+
+        .control-group { margin-bottom: 10px; border-bottom: 1px solid #333; padding-bottom: 8px; }
+        .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+        label { font-size: 12px; color: #ccc; }
+        input[type="number"] { width: 50px; background: #222; border: 1px solid #444; color: white; padding: 3px; border-radius: 3px; text-align: right; }
+        
+        input[type="range"] { -webkit-appearance: none; width: 100%; height: 4px; background: #444; margin-top: 8px; }
+        input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; background: #4db8ff; border-radius: 50%; cursor: pointer; }
+
+        .btn { width: 100%; padding: 10px; background: #4db8ff; border: none; border-radius: 4px; color: #000; font-weight: 700; cursor: pointer; margin-top: 10px; }
+        .btn:hover { background: #7cd0ff; }
+
+        #status-box { margin-top: 10px; padding: 10px; background: #000; border: 1px solid #333; font-family: 'Consolas', monospace; font-size: 11px; line-height: 1.5; color: #0f0; min-height: 70px; }
+        
+        /* Legend & Bars */
+        .legend-item { display: flex; align-items: center; margin-bottom: 4px; font-size: 11px; color: #aaa; }
+        .color-dot { width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; }
+
+        .stat-row { margin-bottom: 8px; }
+        .stat-label { font-size: 11px; color: #aaa; display: flex; justify-content: space-between; }
+        .bar-bg { width: 100%; height: 6px; background: #333; border-radius: 3px; margin-top: 2px; overflow: hidden; }
+        .bar-fill { height: 100%; transition: width 0.3s; }
+        
+        .val-text { font-family: monospace; color: white; font-weight: bold; }
+        .sub-text { font-size: 10px; color: #666; font-family: monospace; display: block; text-align: right;}
+    
+    </style>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+<div id="btn-show-left" class="toggle-btn" onclick="togglePanel('controls', 'btn-show-left', 'panel-hidden-left')">☰ Config</div>
+<div id="btn-show-right" class="toggle-btn" onclick="togglePanel('right-panel', 'btn-show-right', 'panel-hidden-right')">📊 Stats</div>
+<div id="controls">
+    <h2>Configuration <span class="close-btn" onclick="togglePanel('controls', 'btn-show-left', 'panel-hidden-left')">×</span></h2>
+
+    <div class="control-group">
+        <h3>Hardware Specs (Grid)</h3>
+        <div class="row">
+            <label style="color:#ff3232">Array Rows (Py)</label>
+            <input type="number" id="cfg-arr-h" value="4">
+        </div>
+        <div class="row">
+            <label style="color:#ff3232">Array Cols (Px)</label>
+            <input type="number" id="cfg-arr-w" value="3">
+        </div>
+        <div class="row">
+            <label style="color:#ff3232">BW (Bytes/Cyc)</label>
+            <input type="number" id="cfg-bw" value="8">
+        </div>
+        <div class="row" style="margin-top:5px; padding-top:4px; border-top:1px dashed #333;">
+            <label style="color:#888;">Total PEs:</label>
+            <span id="disp-total-pes" style="color:#fff; font-family:monospace;">168</span>
+        </div>
+    </div>
+
+    <div class="control-group">
+        <h3>Batch & Dimensions</h3>
+        <div class="row"><label style="color:#0096ff; font-weight:bold">N (Batch)</label><input type="number" id="cfg-N" value="2"></div>
+        <div class="row"><label>H (Height)</label><input type="number" id="cfg-H" value="12"></div>
+        <div class="row"><label>W (Width)</label><input type="number" id="cfg-W" value="12"></div>
+        <div class="row"><label>C (Channels)</label><input type="number" id="cfg-C" value="8"></div>
+    </div>
+
+    <div class="control-group">
+        <h3>Filters & Stride</h3>
+        <div class="row"><label>M (Count)</label><input type="number" id="cfg-M" value="8"></div>
+        <div class="row"><label>R (Height)</label><input type="number" id="cfg-R" value="3"></div>
+        <div class="row"><label>S (Width)</label><input type="number" id="cfg-S" value="3"></div>
+        
+        <div class="row" style="margin-top:5px;">
+            <label style="color:#4db8ff">Stride H</label><input type="number" id="cfg-strH" value="1">
+        </div>
+        <div class="row">
+            <label style="color:#4db8ff">Stride W</label><input type="number" id="cfg-strW" value="1">
+        </div>
+        
+        <div class="row" style="margin-top:8px;">
+            <label style="color:#ffc800">Spacing (Z)</label>
+        </div>
+        <input type="range" id="cfg-spacing" min="1.0" max="4.0" step="0.5" value="1.5">
+    </div>
+
+    <div class="control-group">
+        <h3>Dataflow Strategy</h3>
+        <select id="cfg-dataflow" style="width:100%; background:#222; color:#fff; border:1px solid #444; padding:5px;">
+            <option value="OS">Output Stationary (Default)</option>
+            <option value="WS">Weight Stationary</option>
+            <option value="IS">Input Stationary</option>
+        </select>
+    </div>
+
+    <div class="control-group">
+        <h3>Tiling (Buffer Config)</h3>
+        <div class="row"><label>Tile N</label><input type="number" id="cfg-tn" value="1"></div>
+        <div class="row"><label>Tile Out H</label><input type="number" id="cfg-te" value="5"></div>
+        <div class="row"><label>Tile Out W</label><input type="number" id="cfg-tf" value="10"></div>
+        <div class="row"><label>Tile M</label><input type="number" id="cfg-tm" value="4"></div>
+        <div class="row"><label>Tile C</label><input type="number" id="cfg-tc" value="4"></div>
+    </div>
+
+    <button class="btn" onclick="rebuildSimulation()">Run Simulation</button>
+
+    <div class="control-group" style="border:none">
+        <h3>Playback</h3>
+        <div class="row" style="color:#aaa; font-size:11px;">
+            <span>Step: <span id="step-cur" style="color:white">0</span></span>
+            <span>Total: <span id="step-total">0</span></span>
+        </div>
+        <input type="range" id="timeline-slider" min="0" max="0" value="0">
+    </div>
+
+    <div id="status-box">Ready...</div>
+</div>
+
+<div id="right-panel">
+    
+    <div style="text-align:right; margin-bottom:5px;">
+        <span class="close-btn" style="float:none; background:#222; padding:4px 10px; border-radius:4px; border:1px solid #444; font-size:11px;" onclick="togglePanel('right-panel', 'btn-show-right', 'panel-hidden-right')">Hide Panel ➡</span>
+    </div>
+    
+    <div class="info-panel">
+        <h2>Workload / MACs</h2>
+        
+        <div class="stat-row">
+            <div class="stat-label">
+                <span>Total MACs</span>
+            </div>
+            <div class="val-text" id="val-total-macs" style="color:#4db8ff; font-size:14px;">0</div>
+            <span class="sub-text">N×M×E×F×C×R×S</span>
+        </div>
+
+        <hr style="border:0; border-top:1px dashed #444; margin:8px 0;">
+
+        <div class="stat-row">
+            <div class="stat-label">
+                <span>MACs per Tile</span>
+                <span class="val-text" id="val-tile-macs">0</span>
+            </div>
+        </div>
+
+        <div class="stat-row">
+            <div class="stat-label">
+                <span>Total Tiles</span>
+                <span class="val-text" id="val-total-tiles">0</span>
+            </div>
+            <span class="sub-text" id="val-tile-breakdown"></span>
+        </div>
+    </div>
+
+    <div class="info-panel">
+        <h2>Performance Est. (Cycles)</h2>
+        
+        <div class="stat-row">
+            <div class="stat-label">
+                <span>Compute Cycles</span>
+                <span class="val-text" id="val-cyc-comp">0</span>
+            </div>
+            <div class="bar-bg"><div class="bar-fill" id="bar-cyc-comp" style="background:#0096ff; width:0%"></div></div>
+        </div>
+
+        <div class="stat-row">
+            <div class="stat-label">
+                <span>DRAM Access</span>
+                <span class="val-text" id="val-cyc-dram">0</span>
+            </div>
+            <div class="bar-bg"><div class="bar-fill" id="bar-cyc-dram" style="background:#ffc800; width:0%"></div></div>
+        </div>
+
+        <hr style="border:0; border-top:1px solid #444; margin:10px 0;">
+
+        <div class="stat-row">
+            <div class="stat-label">
+                <span style="color:#fff; font-weight:bold">TOTAL LATENCY</span>
+                <span class="val-text" id="val-cyc-total" style="color:#ff3232; font-size:14px;">0</span>
+            </div>
+            <span class="sub-text">Serial: DRAM + Comp</span>
+        </div>
+        
+        <div class="stat-row" style="margin-top:8px; text-align:center;">
+            <span id="lbl-bottleneck" style="font-size:10px; padding:2px 6px; border-radius:4px; background:#333; color:#aaa;">Analyzing...</span>
+        </div>
+    </div>
+
+    <div class="info-panel">
+        <h2>GLB Allocation (16-bit)</h2>
+        
+        <div class="stat-row">
+            <div class="stat-label">
+                <span>IFM</span>
+                <span class="val-text" id="val-ifm">0 KB</span>
+            </div>
+            <div class="bar-bg"><div class="bar-fill" id="bar-ifm" style="background:#0096ff; width:0%"></div></div>
+        </div>
+
+        <div class="stat-row">
+            <div class="stat-label">
+                <span>Weights</span>
+                <span class="val-text" id="val-wgt">0 KB</span>
+            </div>
+            <div class="bar-bg"><div class="bar-fill" id="bar-wgt" style="background:#ffc800; width:0%"></div></div>
+        </div>
+
+        <div class="stat-row">
+            <div class="stat-label">
+                <span>PSUM / OFM</span>
+                <span class="val-text" id="val-ofm">0 KB</span>
+            </div>
+            <div class="bar-bg"><div class="bar-fill" id="bar-ofm" style="background:#ff3232; width:0%"></div></div>
+        </div>
+
+        <hr style="border:0; border-top:1px solid #444; margin:10px 0;">
+
+        <div class="stat-row">
+            <div class="stat-label">
+                <span>TOTAL / 108 KB</span>
+                <span class="val-text" id="val-total">0 KB</span>
+            </div>
+            <div class="bar-bg"><div class="bar-fill" id="bar-total" style="background:#fff; width:0%"></div></div>
+        </div>
+        <div id="glb-warn" style="color:#ff3232; font-size:10px; display:none; text-align:right;">⚠️ Exceeds Capacity!</div>
+    </div>
+</div>
+
+<div id="canvas-container"></div>
+
+<script>
+    // ==========================================
+    // 0. INIT
+    // ==========================================
+    window.onload = function() {
+        initThree();
+        rebuildSimulation();
+    };
+    // --- NEW: Toggle Function ---
+    function togglePanel(panelId, btnId, hiddenClass) {
+        const panel = document.getElementById(panelId);
+        const btn = document.getElementById(btnId);
+        
+        panel.classList.toggle(hiddenClass);
+        
+        // If panel is now hidden, show the floating button
+        if (panel.classList.contains(hiddenClass)) {
+            btn.style.display = 'block';
+        } else {
+            btn.style.display = 'none';
+        }
+    }
+
+    // ==========================================
+    // 1. LOGIC ENGINE
+    // ==========================================
+    class TilingScheduler {
+        constructor(N, H, W, C, M, R, S, strH, strW, tN, tE, tF, tM, tC) {
+            this.N = N; this.H = H; this.W = W; this.C = C;
+            this.M = M; this.R = R; this.S = S;
+            this.strH = strH; this.strW = strW;
+            
+            // Output Dims
+            this.E = Math.floor((H - R) / strH) + 1;
+            this.F = Math.floor((W - S) / strW) + 1;
+
+            if (this.E <= 0 || this.F <= 0) {
+                alert(`Invalid Geometry: E=${this.E}, F=${this.F}`);
+                return;
+            }
+
+            this.tN = tN || 1; 
+            this.tE = tE || 1; 
+            this.tF = tF || 1; 
+            this.tM = tM || 1; 
+            this.tC = tC || 1;
+
+            this.steps = [];
+            this.generateSteps();
+            this.updateStats(); // Update GLB & MACs
+        }
+
+        updateStats() {
+            this.visited_ofms = new Set();
+            // --- 0. HARDWARE READ ---
+            // Now reading the new Row/Col inputs we just added
+            const arrH = parseInt(document.getElementById('cfg-arr-h').value) || 14;
+            const arrW = parseInt(document.getElementById('cfg-arr-w').value) || 12;
+            const bw = parseInt(document.getElementById('cfg-bw').value) || 64;
+            const totalPEs = arrH * arrW;
+            
+            // Update the display label
+            const dispPe = document.getElementById('disp-total-pes');
+            if(dispPe) dispPe.innerText = totalPEs;
+
+            // --- 1. CYCLE CALCULATION ---
+            let total_comp_cycles = 0;
+            let total_dram_cycles = 0;
+
+            // STATE TRACKING FOR REUSE
+            let prev_ifm_id = null;
+            let prev_wgt_id = null;
+            let prev_ofm_id = null;
+
+            this.steps.forEach(s => {
+                // --- A. COMPUTE (IDEAL / FLUID LOGIC) ---
+                // Calculate Total MACs for this specific tile
+                const tile_macs = s.n_len * s.wgt.m_len * s.ofm.h * s.ofm.w * s.wgt.c_len * this.R * this.S;
+                
+                // Formula: Cycles = Total MACs / (Px * Py)
+                // We use Math.ceil because you can't have half a cycle
+                total_comp_cycles += Math.ceil(tile_macs / totalPEs);
+
+                // --- B. DRAM (TEMPORAL REUSE LOGIC) ---
+            
+                // 1. Generate Unique IDs
+                // IFM: Batch + Spatial(y,x) + Channel Block
+                const ifm_id = `${s.n_start}_${s.ifm.y}_${s.ifm.x}_${s.ifm.z}`;
+                // WGT: Filter Block + Channel Block
+                const wgt_id = `${s.wgt.m_start}_${s.wgt.c_start}`;
+                // OFM: Batch + Spatial(y,x) + Filter Block (The output coordinate)
+                const ofm_id = `${s.n_start}_${s.ofm.y}_${s.ofm.x}_${s.ofm.m_start}`;
+
+                let cost_ifm = 0;
+                let cost_wgt = 0;
+                let cost_psum_reload = 0; // NEW: Cost to fetch old partial sums
+
+                // 2. CHECK INPUT/WEIGHT REUSE (Standard)
+                if (ifm_id !== prev_ifm_id) {
+                    cost_ifm = (s.n_len * s.ifm.d * s.ifm.h * s.ifm.w) * 2;
+                    prev_ifm_id = ifm_id;
+                }
+
+                if (wgt_id !== prev_wgt_id) {
+                    cost_wgt = (s.wgt.m_len * s.wgt.c_len * this.R * this.S) * 2;
+                    prev_wgt_id = wgt_id;
+                }
+
+                // 3. CHECK PSUM RELOAD (Corrected for OS/Stationary flows)
+                
+                if (ofm_id === prev_ofm_id) {
+                    // CASE A: REGISTER REUSE (Output Stationary)
+                    // We are working on the exact same output tile as the previous step.
+                    // The partial sum is sitting in the PE register/accumulator.
+                    // COST: 0 DRAM cycles.
+                    cost_psum_reload = 0;
+                    
+                } else if (this.visited_ofms.has(ofm_id)) {
+                    // CASE B: SPILL & RELOAD (Weight/Input Stationary)
+                    // We switched to a different tile and have now returned to this old one.
+                    // The register was overwritten, so we must fetch the old Psum from DRAM.
+                    // COST: High.
+                    cost_psum_reload = (s.n_len * s.ofm.h * s.ofm.w * s.ofm.m_len) * 2;
+                    
+                } else {
+                    // CASE C: COLD START (Initialization)
+                    // This is the very first time we touch this output block.
+                    // We initialize registers to 0. No DRAM fetch required.
+                    // COST: 0 DRAM cycles.
+                    this.visited_ofms.add(ofm_id);
+                    cost_psum_reload = 0;
+                }
+
+                // Update the "Previous" tracker for the next loop iteration
+                prev_ofm_id = ofm_id;
+
+                // 4. Total = IFM Load + WGT Load + Psum Reload (Ignore Final Store)
+                total_dram_cycles += Math.ceil((cost_ifm + cost_wgt + cost_psum_reload) / bw);
+            });
+
+            // --- 2. UPDATE UI ---
+            const total_latency = total_comp_cycles + total_dram_cycles;
+            const fmt = (n) => n.toLocaleString();
+            
+            document.getElementById('val-cyc-comp').innerText = fmt(total_comp_cycles);
+            document.getElementById('val-cyc-dram').innerText = fmt(total_dram_cycles);
+            document.getElementById('val-cyc-total').innerText = fmt(total_latency);
+
+            // Update Bars
+            document.getElementById('bar-cyc-comp').style.width = Math.min((total_comp_cycles / total_latency * 100), 100) + '%';
+            document.getElementById('bar-cyc-dram').style.width = Math.min((total_dram_cycles / total_latency * 100), 100) + '%';
+
+            // Bottleneck Label
+            const bLabel = document.getElementById('lbl-bottleneck');
+            if (total_dram_cycles > total_comp_cycles) {
+                bLabel.innerText = "BOTTLENECK: MEMORY BOUND";
+                bLabel.style.background = "#800000"; bLabel.style.color = "#ffcccc";
+            } else {
+                bLabel.innerText = "BOTTLENECK: COMPUTE BOUND";
+                bLabel.style.background = "#004080"; bLabel.style.color = "#cce5ff";
+            }
+
+            // --- 3. GLB LOGIC (UNCHANGED) ---
+            const h_tile = (this.tE - 1) * this.strH + this.R;
+            const w_tile = (this.tF - 1) * this.strW + this.S;
+            const ifm_elems = this.tN * this.tC * h_tile * w_tile;
+            const wgt_elems = this.tM * this.tC * this.R * this.S;
+            const ofm_elems = this.tN * this.tM * this.tE * this.tF;
+
+            const ifm_kb = (ifm_elems * 2) / 1024;
+            const wgt_kb = (wgt_elems * 2) / 1024;
+            const ofm_kb = (ofm_elems * 2) / 1024;
+            const total_kb = ifm_kb + wgt_kb + ofm_kb;
+
+            document.getElementById('val-ifm').innerText = ifm_kb.toFixed(2) + ' KB';
+            document.getElementById('val-wgt').innerText = wgt_kb.toFixed(2) + ' KB';
+            document.getElementById('val-ofm').innerText = ofm_kb.toFixed(2) + ' KB';
+            document.getElementById('val-total').innerText = total_kb.toFixed(2) + ' KB';
+
+            const budget = 108.0;
+            const setBar = (id, val, max) => document.getElementById(id).style.width = Math.min((val/max)*100, 100) + '%';
+            setBar('bar-ifm', ifm_kb, budget);
+            setBar('bar-wgt', wgt_kb, budget);
+            setBar('bar-ofm', ofm_kb, budget);
+            
+            const totalBar = document.getElementById('bar-total');
+            totalBar.style.width = Math.min((total_kb/budget)*100, 100) + '%';
+            
+            if(total_kb > budget) {
+                totalBar.style.backgroundColor = '#ff0000';
+                document.getElementById('glb-warn').style.display = 'block';
+            } else {
+                totalBar.style.backgroundColor = '#fff';
+                document.getElementById('glb-warn').style.display = 'none';
+            }
+
+            // MACs Logic
+            const total_theoretical_macs = this.N * this.M * this.E * this.F * this.C * this.R * this.S;
+            const macs_per_tile = this.tN * this.tM * this.tE * this.tF * this.tC * this.R * this.S;
+
+            const tilesN = Math.ceil(this.N / this.tN);
+            const tilesM = Math.ceil(this.M / this.tM);
+            const tilesE = Math.ceil(this.E / this.tE);
+            const tilesF = Math.ceil(this.F / this.tF);
+            const tilesC = Math.ceil(this.C / this.tC);
+            const total_tiles = tilesN * tilesM * tilesE * tilesF * tilesC;
+
+            document.getElementById('val-total-macs').innerText = fmt(total_theoretical_macs);
+            document.getElementById('val-tile-macs').innerText = fmt(macs_per_tile);
+            document.getElementById('val-total-tiles').innerText = fmt(total_tiles);
+            document.getElementById('val-tile-breakdown').innerText = 
+                `Tiles: N:${tilesN} M:${tilesM} E:${tilesE} F:${tilesF} C:${tilesC}`;
+        }
+
+        generateSteps() {
+            this.steps = [];
+            const flow = document.getElementById('cfg-dataflow').value || 'OS';
+
+            // Define the ranges for our 5 main loops
+            // We use objects so we can sort them dynamically
+            const loops = {
+                N: { start: 0, end: this.N, step: this.tN, name: 'n' },
+                E: { start: 0, end: this.E, step: this.tE, name: 'e' }, // Out Height
+                F: { start: 0, end: this.F, step: this.tF, name: 'f' }, // Out Width
+                M: { start: 0, end: this.M, step: this.tM, name: 'm' }, // Filters
+                C: { start: 0, end: this.C, step: this.tC, name: 'c' }  // Channels
+            };
+
+            // DETERMINE LOOP ORDER BASED ON DATAFLOW
+            let order = [];
+            
+            if (flow === 'WS') {
+                // WEIGHT STATIONARY:
+                // Outer: Filters(M), Chan(C) -> Hold Weights constant
+                // Inner: Batch(N), Height(E), Width(F) -> Stream Inputs
+                order = ['M', 'C', 'N', 'E', 'F'];
+            } 
+            else if (flow === 'IS') {
+                // INPUT STATIONARY:
+                // Outer: Batch(N), Height(E), Width(F) -> Hold Input constant
+                // Inner: Filters(M), Chan(C) -> Stream Weights
+                // (Note: This is similar to OS in tiling, but conceptually different in reuse)
+                order = ['N', 'E', 'F', 'C', 'M']; 
+            } 
+            else {
+                // OUTPUT STATIONARY (Standard):
+                // Outer: Batch(N), Height(E), Width(F) -> Hold Output Tile
+                // Inner: Chan(C), Filters(M) -> Accumulate over depth
+                order = ['N', 'E', 'F', 'M', 'C'];
+            }
+
+            // RECURSIVE FUNCTION TO EXECUTE NESTED LOOPS
+            const recursiveLoops = (depth, currentCoords) => {
+                if (depth === order.length) {
+                    // BASE CASE: All loops set, generate the step
+                    this.createStep(currentCoords);
+                    return;
+                }
+
+                const dim = order[depth];
+                const def = loops[dim];
+
+                for (let val = def.start; val < def.end; val += def.step) {
+                    currentCoords[def.name] = val; // Set current loop value (e.g., n=0)
+                    recursiveLoops(depth + 1, currentCoords);
+                }
+            };
+
+            recursiveLoops(0, {});
+        }
+
+        // Helper to calculate dimensions for a specific step
+        createStep(coords) {
+            // Extract loop variables
+            let n_start = coords.n, e_start = coords.e, f_start = coords.f;
+            let m_start = coords.m, c_start = coords.c;
+
+            // Calculate Lengths (clip to max)
+            let n_len = Math.min(this.tN, this.N - n_start);
+            let e_len = Math.min(this.tE, this.E - e_start);
+            let f_len = Math.min(this.tF, this.F - f_start);
+            let m_len = Math.min(this.tM, this.M - m_start);
+            let c_len = Math.min(this.tC, this.C - c_start);
+
+            // Input Spatial Calculations
+            let h_start_in = e_start * this.strH;
+            let h_end_in = ((e_start + e_len - 1) * this.strH) + this.R;
+            let h_len_in = h_end_in - h_start_in;
+
+            let w_start_in = f_start * this.strW;
+            let w_end_in = ((f_start + f_len - 1) * this.strW) + this.S;
+            let w_len_in = w_end_in - w_start_in;
+
+            this.steps.push({
+                id: this.steps.length,
+                n_start: n_start, n_len: n_len,
+                // Store coordinates to check for REUSE later
+                coords: { ...coords }, 
+                ifm: { x: w_start_in, w: w_len_in, y: h_start_in, h: h_len_in, z: c_start, d: c_len },
+                wgt: { m_start: m_start, m_len: m_len, c_start: c_start, c_len: c_len },
+                ofm: { x: f_start, w: f_len, y: e_start, h: e_len, m_start: m_start, m_len: m_len },
+                desc: `Mode: ${document.getElementById('cfg-dataflow').value}<br>Batch:${n_start} Out(${f_start},${e_start})<br>Ch:${c_start} Filt:${m_start}`
+            });
+        }
+    }
+
+    // ==========================================
+    // 2. VISUALIZATION
+    // ==========================================
+    const COLORS = { ifm: 0x0096ff, wgt: 0xffc800, ofm: 0xff3232, ofmDone: 0x800000, bg: 0x121212, grid: 0x333333 };
+
+    let scene, camera, renderer, controls;
+    let ifmArray, wgtArray, ofmArray;
+    let scheduler;
+
+    function initThree() {
+        const container = document.getElementById('canvas-container');
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(COLORS.bg);
+        camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 5000);
+        camera.position.set(130, 130, 220);
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        container.appendChild(renderer.domElement);
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+        const dl = new THREE.DirectionalLight(0xffffff, 0.6);
+        dl.position.set(50, 80, 50);
+        scene.add(dl);
+        const grid = new THREE.GridHelper(500, 50, COLORS.grid, COLORS.grid);
+        grid.position.y = -60;
+        scene.add(grid);
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        animate();
+    }
+
+    class TensorArray {
+        constructor(label, countN, countM, sizeX, sizeY, itemDepth, color, xPos, spacingZ, gapY) {
+            this.group = new THREE.Group();
+            this.group.position.x = xPos;
+            this.countN = countN; this.countM = countM;
+            this.spacingZ = spacingZ || 1.5; this.gapY = gapY || 20;
+            this.sizeX = sizeX; this.sizeY = sizeY; 
+
+            const geo = new THREE.BoxGeometry(1, 1, 1);
+            geo.translate(0.5, 0.5, 0.5);
+
+            const ghostMat = new THREE.MeshBasicMaterial({ color: color, wireframe: true, transparent: true, opacity: 0.1 });
+            this.activeMat = new THREE.MeshLambertMaterial({ color: color, transparent: true, opacity: 0.9, emissive: color, emissiveIntensity: 0.5 });
+            this.doneMat = new THREE.MeshLambertMaterial({ color: COLORS.ofmDone, transparent: true, opacity: 0.9 });
+            
+            this.activeGeo = geo;
+            this.items = []; 
+
+            for(let n=0; n<countN; n++) {
+                for(let m=0; m<countM; m++) {
+                    const mesh = new THREE.Mesh(geo, ghostMat);
+                    const yPos = n * (sizeY + this.gapY);
+                    const zPos = m * (itemDepth + this.spacingZ);
+                    mesh.position.set(0, yPos, zPos);
+                    mesh.scale.set(sizeX, sizeY, itemDepth);
+                    this.group.add(mesh);
+                    this.items.push({ n: n, m: m, baseY: yPos, baseZ: zPos });
+                }
+            }
+            this.activeGroup = new THREE.Group();
+            this.group.add(this.activeGroup);
+            this.addText(label, sizeX/2, -10, 0, 1.5);
+        }
+
+        addText(str, x, y, z, scale) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 300; canvas.height = 80;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 40px Consolas';
+            ctx.textAlign = 'center';
+            ctx.fillText(str, 150, 50);
+            const tex = new THREE.CanvasTexture(canvas);
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+            sprite.position.set(x, y, z);
+            sprite.scale.set(12 * scale, 3 * scale, 1);
+            this.group.add(sprite);
+        }
+
+        drawStep(s, type, material) {
+            let nStart, nLen, mStart, mLen, rx, ry, rz, rw, rh, rd;
+            if (type === 'ifm') {
+                nStart = s.n_start; nLen = s.n_len; mStart = 0; mLen = 1; 
+                rx = s.ifm.x; ry = s.ifm.y; rz = s.ifm.z;
+                rw = s.ifm.w; rh = s.ifm.h; rd = s.ifm.d;
+            } else if (type === 'wgt') {
+                nStart = 0; nLen = 1; mStart = s.wgt.m_start; mLen = s.wgt.m_len;
+                rx = 0; ry = 0; rz = s.wgt.c_start;
+                rw = this.sizeX; rh = this.sizeY; rd = s.wgt.c_len;
+            } else { // OFM
+                nStart = s.n_start; nLen = s.n_len; mStart = s.ofm.m_start; mLen = s.ofm.m_len;
+                rx = s.ofm.x; ry = s.ofm.y; rz = 0;
+                rw = s.ofm.w; rh = s.ofm.h; rd = 1;
+            }
+
+            const nEnd = Math.min(nStart + nLen, this.countN);
+            const mEnd = Math.min(mStart + mLen, this.countM);
+
+            for(let n=nStart; n < nEnd; n++) {
+                for(let m=mStart; m < mEnd; m++) {
+                    const item = this.items.find(i => i.n === n && i.m === m);
+                    if(!item) continue;
+                    const mesh = new THREE.Mesh(this.activeGeo, material);
+                    mesh.position.set(rx, item.baseY + ry, item.baseZ + rz);
+                    mesh.scale.set(rw, rh, rd);
+                    this.activeGroup.add(mesh);
+                }
+            }
+        }
+    }
+
+    function rebuildSimulation() {
+        const inputs = ['N','H','W','C','M','R','S','tn','te','tf','tm','tc','strH','strW'];
+        const vals = {};
+        inputs.forEach(k => vals[k] = parseInt(document.getElementById('cfg-'+k).value) || 1);
+        const spacingZ = parseFloat(document.getElementById('cfg-spacing').value);
+
+        scheduler = new TilingScheduler(
+            vals.N, vals.H, vals.W, vals.C, vals.M, vals.R, vals.S,
+            vals.strH, vals.strW,
+            vals.tn, vals.te, vals.tf, vals.tm, vals.tc
+        );
+
+        if (!scheduler.steps.length) return;
+
+        if(ifmArray) scene.remove(ifmArray.group);
+        if(wgtArray) scene.remove(wgtArray.group);
+        if(ofmArray) scene.remove(ofmArray.group);
+
+        const xGap = 30;
+        const gapY = 25;
+
+        // IFM
+        ifmArray = new TensorArray("IFM", vals.N, 1, vals.W, vals.H, vals.C, COLORS.ifm, -(vals.W + xGap), 0, gapY);
+        scene.add(ifmArray.group);
+
+        // WGT
+        wgtArray = new TensorArray("WEIGHTS", 1, vals.M, vals.S, vals.R, vals.C, COLORS.wgt, 0, spacingZ, 0);
+        scene.add(wgtArray.group);
+
+        // OFM
+        const xOfm = vals.S + xGap;
+        ofmArray = new TensorArray("OFM", vals.N, vals.M, scheduler.F, scheduler.E, 1, COLORS.ofm, xOfm, spacingZ, gapY);
+        scene.add(ofmArray.group);
+
+        const slider = document.getElementById('timeline-slider');
+        slider.max = Math.max(0, scheduler.steps.length - 1);
+        slider.value = 0;
+        document.getElementById('step-total').innerText = scheduler.steps.length - 1;
+        updateViz(0);
+    }
+
+    function updateViz(idx) {
+        if(!scheduler || !scheduler.steps[idx]) return;
+        const s = scheduler.steps[idx];
+
+        document.getElementById('step-cur').innerText = idx;
+        document.getElementById('status-box').innerHTML = s.desc;
+
+        // IFM
+        while(ifmArray.activeGroup.children.length > 0) ifmArray.activeGroup.remove(ifmArray.activeGroup.children[0]);
+        ifmArray.drawStep(s, 'ifm', ifmArray.activeMat);
+
+        // WGT
+        while(wgtArray.activeGroup.children.length > 0) wgtArray.activeGroup.remove(wgtArray.activeGroup.children[0]);
+        wgtArray.drawStep(s, 'wgt', wgtArray.activeMat);
+
+        // OFM
+        while(ofmArray.activeGroup.children.length > 0) ofmArray.activeGroup.remove(ofmArray.activeGroup.children[0]);
+        const start = Math.max(0, idx - 500); 
+        for(let i=start; i<idx; i++) {
+            ofmArray.drawStep(scheduler.steps[i], 'ofm', ofmArray.doneMat);
+        }
+        ofmArray.drawStep(s, 'ofm', ofmArray.activeMat);
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        if(controls) controls.update();
+        renderer.render(scene, camera);
+    }
+
+    document.getElementById('timeline-slider').addEventListener('input', (e) => updateViz(parseInt(e.target.value)));
+    document.getElementById('cfg-spacing').addEventListener('input', rebuildSimulation);
+    // Listen for new grid inputs
+    document.getElementById('cfg-arr-h').addEventListener('input', rebuildSimulation);
+    document.getElementById('cfg-arr-w').addEventListener('input', rebuildSimulation);
+    document.getElementById('cfg-bw').addEventListener('input', rebuildSimulation);
+    document.getElementById('cfg-dataflow').addEventListener('change', rebuildSimulation);
+
+</script>
+</body>
+</html>
